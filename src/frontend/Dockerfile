@@ -18,7 +18,7 @@ EXPOSE 3000
 
 CMD ["sh", "-c", "pnpm install --frozen-lockfile && pnpm dev --host 0.0.0.0 --port 3000"]
 
-FROM base AS prod
+FROM base AS build
 
 ARG VITE_API_BASE_URL
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
@@ -27,6 +27,9 @@ COPY . .
 
 RUN pnpm build
 
-EXPOSE 3000
+FROM nginx:1.29-alpine AS prod
 
-CMD ["pnpm", "preview", "--host", "0.0.0.0", "--port", "3000"]
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=build /app/.output/public /usr/share/nginx/html
+
+EXPOSE 3000

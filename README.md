@@ -1,100 +1,85 @@
 <p align="center">
-  <img src="assets/app-icon.png" alt="Whisp" width="120" />
+  <img src="src/Ghost/wwwroot/favicon.svg" alt="Ghost" width="96" />
 </p>
 
-<h1 align="center">Whisp</h1>
+<h1 align="center">Ghost</h1>
 
 <p align="center">
-  A real-time text chat application built with enterprise-grade architecture and modern technologies.
+  Ephemeral, anonymous one-to-one chat. No accounts, nothing saved on the server.
 </p>
 
 ---
 
-## About
+## How it works
 
-Whisp is a personal engineering project focused on building a fully functional real-time messaging platform. It supports direct messages, group conversations, and channel-based communication with real-time delivery, presence tracking, and typing indicators.
+1. Someone opens Ghost and starts a chat. They get an invite link (`/#<token>`) to send to one person.
+2. The second person opens the link and joins. From then on the link is spent: nobody else can join.
+3. Both get a random nickname and talk in real time over SignalR.
+4. The conversation exists only while someone is in it. If a participant disconnects (closed tab, lost network), they have **10 minutes** to come back. When both have left, or their 10 minutes run out, the conversation is deleted.
 
-The project emphasizes learning and demonstrating strong backend and frontend engineering through Clean Architecture, CQRS, domain-driven design principles, and scalable infrastructure patterns.
+What lives where:
 
-## Tech Stack
+| Where | What | How long |
+| ----- | ---- | -------- |
+| Server memory | Who is in each conversation and, for a participant who is away, the messages they missed | Until both participants are gone |
+| Browser `sessionStorage` | The conversation history and the participant secret | Until the tab is closed |
 
-| Layer        | Technology                                  |
-| ------------ | ------------------------------------------- |
-| Backend      | .NET 10 (ASP.NET Core), SignalR, EF Core    |
-| Frontend     | React + TypeScript                          |
-| Database     | PostgreSQL                                  |
-| Cache        | Redis                                       |
-| Auth         | JWT (access + refresh tokens)               |
-| File Storage | MinIO (local) / AWS S3 (production)         |
-| DevOps       | Docker + Docker Compose                     |
+The invite token sits in the URL fragment, so it never reaches the server in an HTTP request or ends up in proxy logs. A server restart (including each deploy) ends every active conversation.
 
-## Repository Structure
+## Stack
+
+| Part | Technology |
+| ---- | ---------- |
+| Server | .NET 11, ASP.NET Core (slim builder), SignalR, Native AOT |
+| Client | Plain HTML, CSS and JavaScript served from `wwwroot`, with the vendored SignalR browser client |
+| State | In memory, single instance |
+| Image | `runtime-deps` chiseled (no shell, non-root), about 32 MB, about 15 MB of RAM at idle |
+| Deploy | GitHub Actions → GHCR → SSH forced command on the VPS → Docker Compose behind nginx |
+
+## Repository layout
 
 ```text
-src/
-  backend/   # .NET API and backend services
-  frontend/  # React + TypeScript frontend
-docs/
-  prd.md     # Product Requirements Document
+src/Ghost/            # the whole app: server + wwwroot
+  Chat/               # hub, in-memory registry, sweeper, rate limits
+  wwwroot/            # index.html, app.js, app.css, lib/signalr.min.js
+deploy/               # files that live on the VPS (compose, deploy script, nginx site)
+.github/workflows/    # build and deploy pipeline
 ```
 
-## Getting Started
+## Running locally
 
-### Prerequisites
-
-- [Docker](https://docs.docker.com/get-docker/) and Docker Compose
-- [.NET 10 SDK](https://dotnet.microsoft.com/download) (for local backend development)
-- [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/) (for local frontend development)
-
-### Docker Compose (Recommended)
-
-Run the full stack with Docker Compose:
+Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download).
 
 ```bash
-docker compose --env-file .env.compose up -d --build
+cd src/Ghost
+dotnet run
 ```
 
-Stop the stack:
+Open `http://localhost:5080`, start a chat, and open the invite link in another browser window (a different tab works too, as long as it is not a duplicated tab).
+
+To try the production image:
 
 ```bash
-docker compose --env-file .env.compose down
+docker build -t ghost:local src/Ghost
+GHOST_IMAGE=ghost GHOST_TAG=local docker compose -f deploy/compose.yml up -d --wait
 ```
 
-Default URLs:
+## Deploy
 
-| Service  | URL                            |
-| -------- | ------------------------------ |
-| Frontend | `http://localhost:3000`        |
-| Backend  | `http://localhost:8080`        |
-| API Docs | `http://localhost:8080/scalar/` |
+Every push to `main` that touches `src/Ghost/**` builds `ghcr.io/gustmrg/ghost:<sha>` and deploys it:
 
-### Backend
+- The deploy job runs in the `production` environment and opens SSH as `deploy` on the VPS.
+- That key is restricted in `authorized_keys` to a forced command (`deploy/deploy.sh`, installed as `/usr/local/bin/ghost-deploy`) that accepts only a commit SHA.
+- The script pulls the image, waits for the container healthcheck, and rolls back to the previous SHA if it fails.
 
-```bash
-cd src/backend
-dotnet run --project Whisp.API/Whisp.API.csproj
-```
+Actions are pinned by commit SHA, and Dependabot keeps them and the base images up to date.
 
-The API runs at `http://localhost:5265` by default. Interactive API documentation (Scalar) is available at `/scalar/` in the Development environment.
+The files in `deploy/` are copied to the VPS by hand. They change rarely, and the CI key cannot write files.
 
-### Frontend
+## Updating the SignalR client
 
-```bash
-cd src/frontend
-pnpm install
-pnpm dev
-```
-
-The frontend runs at `http://localhost:3000` by default.
-
-## API Documentation
-
-The backend uses [Scalar](https://scalar.com/) for interactive API documentation, powered by the OpenAPI specification. When running in Development mode, navigate to `/scalar/` on the backend URL to explore endpoints, view request/response schemas, and test API calls with JWT Bearer authentication.
-
-## Contributing
-
-Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+`wwwroot/lib/signalr.min.js` is `@microsoft/signalr` 11.0.0 (`dist/browser/signalr.min.js`), copied as-is from the npm package.
 
 ## License
 
-This project is licensed under the MIT License. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).

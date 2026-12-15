@@ -1,0 +1,11 @@
+# Keeps the SHA-pinned actions and the base images patched.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+  - package-ecosystem: docker
+    directory: /src/Ghost
+    schedule:
+      interval: monthly

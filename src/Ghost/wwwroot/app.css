@@ -1,0 +1,191 @@
+:root {
+  --bg: #f6f5fb;
+  --surface: #ffffff;
+  --text: #1c1b22;
+  --muted: #6b6878;
+  --border: #e3e1ee;
+  --accent: #6d5dfc;
+  --accent-text: #ffffff;
+  --incoming: #ecebf5;
+  --error: #c62f45;
+  --online: #2fa86b;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121118;
+    --surface: #1b1a23;
+    --text: #ecebf3;
+    --muted: #9a97a9;
+    --border: #2c2a38;
+    --accent: #8b7eff;
+    --incoming: #262433;
+    --error: #ff6b80;
+    --online: #48c98a;
+  }
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+button, input, textarea { font: inherit; color: inherit; }
+
+button {
+  cursor: pointer;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: 10px;
+  padding: 0.6rem 1rem;
+}
+
+button:disabled { opacity: 0.5; cursor: default; }
+
+button.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+button.quiet { background: transparent; }
+
+.app {
+  height: 100dvh;
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.panel {
+  margin: auto 0;
+  padding: 2rem 1rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+  text-align: center;
+}
+
+.panel h1 { margin: 0; font-size: 1.75rem; }
+.logo { border-radius: 14px; }
+.lead { margin: 0; color: var(--muted); max-width: 30rem; }
+.muted { margin: 0; color: var(--muted); font-size: 0.9rem; }
+.error { margin: 0; color: var(--error); font-size: 0.9rem; }
+
+.share { display: flex; gap: 0.5rem; width: 100%; max-width: 30rem; }
+
+.share input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+
+.pulse {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 0.5rem;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse { 50% { opacity: 0.25; } }
+
+.chat { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+.chat-header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.who { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.who strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.me { color: var(--muted); font-size: 0.8rem; text-align: right; }
+
+.status { font-size: 0.8rem; color: var(--muted); }
+.status.online { color: var(--online); }
+
+.banner {
+  margin: 0;
+  padding: 0.4rem 1rem;
+  font-size: 0.85rem;
+  text-align: center;
+  background: var(--incoming);
+  color: var(--muted);
+}
+
+.messages {
+  flex: 1;
+  overflow-y: auto;
+  list-style: none;
+  margin: 0;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.message {
+  max-width: 80%;
+  padding: 0.5rem 0.75rem;
+  border-radius: 14px;
+  background: var(--incoming);
+  align-self: flex-start;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.message.mine { align-self: flex-end; background: var(--accent); color: var(--accent-text); }
+.message.sending { opacity: 0.6; }
+.message.failed { outline: 2px solid var(--error); }
+
+.message time, .message .note {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.7rem;
+  opacity: 0.75;
+  text-align: right;
+}
+
+.system {
+  align-self: center;
+  font-size: 0.8rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.composer {
+  display: flex;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.composer textarea {
+  flex: 1;
+  resize: none;
+  max-height: 8rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}

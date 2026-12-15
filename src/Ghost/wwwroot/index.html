@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex">
+  <title>Ghost</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+  <script src="/lib/signalr.min.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main class="app">
+    <section id="home" class="panel" hidden>
+      <img class="logo" src="/favicon.svg" alt="" width="56" height="56">
+      <h1>Ghost</h1>
+      <p class="lead">Private one-to-one chats that vanish. No accounts, nothing saved on the server. Once you both leave, the conversation is gone.</p>
+      <button id="start" class="primary" type="button">Start a chat</button>
+      <p id="home-error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section id="invite" class="panel" hidden>
+      <img class="logo" src="/favicon.svg" alt="" width="56" height="56">
+      <h1>You've been invited</h1>
+      <p class="lead">Someone wants to talk to you on Ghost. The chat disappears once you both leave.</p>
+      <button id="join" class="primary" type="button">Join chat</button>
+      <p id="invite-error" class="error" role="alert" hidden></p>
+    </section>
+
+    <section id="waiting" class="panel" hidden>
+      <h1>Share this link</h1>
+      <p class="lead">Send it to one person. It stops working as soon as they join.</p>
+      <div class="share">
+        <input id="link" type="text" readonly aria-label="Invite link">
+        <button id="copy" type="button">Copy</button>
+      </div>
+      <p class="muted"><span class="pulse" aria-hidden="true"></span>Waiting for someone to join…</p>
+      <button id="cancel" class="quiet" type="button">Cancel</button>
+    </section>
+
+    <section id="chat" class="chat" hidden>
+      <header class="chat-header">
+        <div class="who">
+          <strong id="peer-name"></strong>
+          <span id="peer-status" class="status"></span>
+        </div>
+        <div class="me">You are <span id="me-name"></span></div>
+        <button id="leave" class="quiet" type="button">Leave</button>
+      </header>
+      <p id="banner" class="banner" role="status" hidden></p>
+      <ol id="messages" class="messages" aria-live="polite"></ol>
+      <form id="composer" class="composer">
+        <textarea id="input" rows="1" maxlength="2000" placeholder="Message" autocomplete="off" aria-label="Message"></textarea>
+        <button id="send" class="primary" type="submit">Send</button>
+      </form>
+    </section>
+
+    <section id="notice" class="panel" hidden>
+      <h1 id="notice-title">Chat ended</h1>
+      <p id="notice-text" class="lead"></p>
+      <button id="restart" class="primary" type="button">Start a new chat</button>
+    </section>
+  </main>
+</body>
+</html>

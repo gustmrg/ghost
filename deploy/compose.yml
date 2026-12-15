@@ -1,0 +1,28 @@
+# Lives at /opt/ghost/compose.yml on the VPS. deploy.sh writes GHOST_TAG into /opt/ghost/.env.
+services:
+  ghost:
+    image: ${GHOST_IMAGE:-ghcr.io/gustmrg/ghost}:${GHOST_TAG:?GHOST_TAG is not set}
+    container_name: ghost
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 96m
+    cpus: 0.5
+    pids_limit: 100
+    healthcheck:
+      test: ["CMD", "/app/Ghost", "--healthcheck"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

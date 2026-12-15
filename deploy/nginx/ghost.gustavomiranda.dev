@@ -1,0 +1,57 @@
+# /etc/nginx/sites-available/ghost.gustavomiranda.dev
+# Relies on the zones (general, api, conn_limit_per_ip) and Cloudflare real_ip settings in nginx.conf.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name ghost.gustavomiranda.dev;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name ghost.gustavomiranda.dev;
+
+    ssl_certificate /etc/nginx/ssl/cloudflare-origin.pem;
+    ssl_certificate_key /etc/nginx/ssl/cloudflare-origin-key.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 10m;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains; preload" always;
+
+    # Nothing about a conversation should land in the logs.
+    access_log off;
+
+    limit_req zone=general burst=20 nodelay;
+    limit_conn conn_limit_per_ip 20;
+
+    client_max_body_size 64k;
+
+    location / {
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    location /hub {
+        limit_req zone=api burst=10 nodelay;
+
+        proxy_pass http://127.0.0.1:8081;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # SignalR pings every 15s, so this only closes sockets that are really dead.
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+}

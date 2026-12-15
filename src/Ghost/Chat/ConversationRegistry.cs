@@ -1,0 +1,246 @@
+using System.Buffers.Text;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace Ghost.Chat;
+
+public sealed record Entered(Session Session, string? PeerConnectionId, string? ReplacedConnectionId);
+
+public sealed record Delivery(ChatMessage Message, string? PeerConnectionId);
+
+/// <summary>
+/// All chat state lives here, in memory only. A conversation is removed once none of its
+/// participants is connected or inside the reconnect grace period.
+/// </summary>
+public sealed class ConversationRegistry(TimeProvider time)
+{
+    public const int MaxConversations = 500;
+    public const int MaxMessageLength = 2000;
+    public const int MaxPendingMessages = 200;
+    public static readonly TimeSpan GracePeriod = TimeSpan.FromMinutes(10);
+
+    // One lock for everything keeps both maps consistent; every operation under it is tiny.
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, Conversation> _conversations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Participant> _byConnection = new(StringComparer.Ordinal);
+
+    public Result<Entered> Create(string connectionId)
+    {
+        lock (_gate)
+        {
+            if (_byConnection.ContainsKey(connectionId))
+                return Result<Entered>.Fail(ChatErrors.AlreadyInConversation);
+
+            if (_conversations.Count >= MaxConversations)
+                return Result<Entered>.Fail(ChatErrors.ServerFull);
+
+            var conversation = new Conversation(NewToken(16));
+            _conversations.Add(conversation.Id, conversation);
+
+            var (participant, secret) = AddParticipant(conversation, connectionId);
+            return Result<Entered>.Ok(new Entered(ToSession(participant, secret, []), null, null));
+        }
+    }
+
+    public Result<Entered> Join(string connectionId, string conversationId)
+    {
+        lock (_gate)
+        {
+            if (_byConnection.ContainsKey(connectionId))
+                return Result<Entered>.Fail(ChatErrors.AlreadyInConversation);
+
+            if (!_conversations.TryGetValue(conversationId ?? "", out var conversation))
+                return Result<Entered>.Fail(ChatErrors.NotFound);
+
+            // Once two people have met, the link is spent, even if one of them leaves later.
+            if (conversation.Sealed)
+                return Result<Entered>.Fail(ChatErrors.Full);
+
+            var (participant, secret) = AddParticipant(conversation, connectionId);
+            conversation.Sealed = true;
+
+            var peer = PeerOf(participant);
+            return Result<Entered>.Ok(new Entered(ToSession(participant, secret, []), peer?.ConnectionId, null));
+        }
+    }
+
+    public Result<Entered> Resume(string connectionId, string conversationId, string secret)
+    {
+        lock (_gate)
+        {
+            if (_byConnection.ContainsKey(connectionId))
+                return Result<Entered>.Fail(ChatErrors.AlreadyInConversation);
+
+            if (!_conversations.TryGetValue(conversationId ?? "", out var conversation))
+                return Result<Entered>.Fail(ChatErrors.SessionExpired);
+
+            var hash = Hash(secret ?? "");
+            var participant = conversation.Participants.Find(p => CryptographicOperations.FixedTimeEquals(p.SecretHash, hash));
+            if (participant is null)
+                return Result<Entered>.Fail(ChatErrors.SessionExpired);
+
+            var replaced = participant.ConnectionId;
+            if (replaced is not null)
+                _byConnection.Remove(replaced);
+
+            participant.ConnectionId = connectionId;
+            participant.DisconnectedAt = null;
+            _byConnection[connectionId] = participant;
+
+            var pending = participant.Pending.ToArray();
+            participant.Pending.Clear();
+
+            var peer = PeerOf(participant);
+            return Result<Entered>.Ok(new Entered(ToSession(participant, secret!, pending), peer?.ConnectionId, replaced));
+        }
+    }
+
+    public Result<Delivery> Send(string connectionId, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > MaxMessageLength)
+            return Result<Delivery>.Fail(ChatErrors.InvalidMessage);
+
+        lock (_gate)
+        {
+            if (!_byConnection.TryGetValue(connectionId, out var sender))
+                return Result<Delivery>.Fail(ChatErrors.NotInConversation);
+
+            var peer = PeerOf(sender);
+            if (peer is null)
+                return Result<Delivery>.Fail(ChatErrors.PeerAbsent);
+
+            var message = new ChatMessage(Guid.NewGuid().ToString("N"), sender.Id, text, time.GetUtcNow());
+
+            if (peer.ConnectionId is null)
+            {
+                if (peer.Pending.Count >= MaxPendingMessages)
+                    return Result<Delivery>.Fail(ChatErrors.PeerBacklogFull);
+
+                peer.Pending.Enqueue(message);
+            }
+
+            return Result<Delivery>.Ok(new Delivery(message, peer.ConnectionId));
+        }
+    }
+
+    /// <summary>Removes the participant right away. Returns the peer's connection to notify, if any.</summary>
+    public string? Leave(string connectionId)
+    {
+        lock (_gate)
+        {
+            if (!_byConnection.Remove(connectionId, out var participant))
+                return null;
+
+            var peer = PeerOf(participant);
+            RemoveParticipant(participant);
+            return peer?.ConnectionId;
+        }
+    }
+
+    /// <summary>Starts the grace period. Returns the peer's connection to notify, if any.</summary>
+    public string? Disconnect(string connectionId)
+    {
+        lock (_gate)
+        {
+            if (!_byConnection.Remove(connectionId, out var participant))
+                return null;
+
+            participant.ConnectionId = null;
+            participant.DisconnectedAt = time.GetUtcNow();
+            return PeerOf(participant)?.ConnectionId;
+        }
+    }
+
+    /// <summary>Drops participants whose grace period is over. Returns the peers' connections to notify.</summary>
+    public List<string> Sweep()
+    {
+        var cutoff = time.GetUtcNow() - GracePeriod;
+        var notify = new List<string>();
+
+        lock (_gate)
+        {
+            var expired = _conversations.Values
+                .SelectMany(c => c.Participants)
+                .Where(p => p.DisconnectedAt <= cutoff)
+                .ToList();
+
+            foreach (var participant in expired)
+            {
+                if (PeerOf(participant)?.ConnectionId is { } peerConnectionId)
+                    notify.Add(peerConnectionId);
+
+                RemoveParticipant(participant);
+            }
+        }
+
+        return notify;
+    }
+
+    private (Participant Participant, string Secret) AddParticipant(Conversation conversation, string connectionId)
+    {
+        var takenNickname = conversation.Participants.FirstOrDefault()?.Nickname;
+        string nickname;
+        do nickname = Nicknames.Random();
+        while (nickname == takenNickname);
+
+        var secret = NewToken(32);
+        var participant = new Participant
+        {
+            Id = NewToken(8),
+            Nickname = nickname,
+            SecretHash = Hash(secret),
+            Conversation = conversation,
+            ConnectionId = connectionId,
+        };
+
+        conversation.Participants.Add(participant);
+        _byConnection[connectionId] = participant;
+        return (participant, secret);
+    }
+
+    private void RemoveParticipant(Participant participant)
+    {
+        var conversation = participant.Conversation;
+        conversation.Participants.Remove(participant);
+
+        if (conversation.Participants.Count == 0)
+            _conversations.Remove(conversation.Id);
+    }
+
+    private static Participant? PeerOf(Participant participant) =>
+        participant.Conversation.Participants.Find(p => p != participant);
+
+    private static Session ToSession(Participant participant, string secret, ChatMessage[] pending)
+    {
+        var peer = PeerOf(participant);
+        return new Session(
+            participant.Conversation.Id,
+            secret,
+            new ParticipantInfo(participant.Id, participant.Nickname),
+            peer is null ? null : new ParticipantInfo(peer.Id, peer.Nickname),
+            peer?.ConnectionId is not null,
+            pending);
+    }
+
+    private static string NewToken(int bytes) => Base64Url.EncodeToString(RandomNumberGenerator.GetBytes(bytes));
+
+    private static byte[] Hash(string secret) => SHA256.HashData(Encoding.UTF8.GetBytes(secret));
+
+    private sealed class Conversation(string id)
+    {
+        public string Id { get; } = id;
+        public bool Sealed { get; set; }
+        public List<Participant> Participants { get; } = new(2);
+    }
+
+    private sealed class Participant
+    {
+        public required string Id { get; init; }
+        public required string Nickname { get; init; }
+        public required byte[] SecretHash { get; init; }
+        public required Conversation Conversation { get; init; }
+        public string? ConnectionId { get; set; }
+        public DateTimeOffset? DisconnectedAt { get; set; }
+        public Queue<ChatMessage> Pending { get; } = new();
+    }
+}

@@ -68,7 +68,7 @@ GHOST_IMAGE=ghost GHOST_TAG=local docker compose -f deploy/compose.yml up -d --w
 
 Every push to `main` that touches `src/Ghost/**` builds `ghcr.io/gustmrg/ghost:<sha>` and deploys it:
 
-- The deploy job runs in the `production` environment and opens SSH as `deploy` on the VPS.
+- The deploy job runs in the `production` environment, joins the tailnet as `tag:ci`, and opens SSH as `deploy` on port 2222 of the VPS. Port 22 is closed to the internet.
 - That key is restricted in `authorized_keys` to a forced command (`deploy/deploy.sh`, installed as `/usr/local/bin/ghost-deploy`) that accepts only a commit SHA.
 - The script pulls the image, waits for the container healthcheck, and rolls back to the previous SHA if it fails.
 

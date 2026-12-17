@@ -9,6 +9,9 @@
   --incoming: #ecebf5;
   --error: #c62f45;
   --online: #2fa86b;
+  /* Bars span the window; messages and the input stay in a readable column. */
+  --column: 800px;
+  --gutter: max(1rem, calc((100% - var(--column)) / 2));
   color-scheme: light dark;
 }
 
@@ -60,8 +63,6 @@ button.quiet { background: transparent; }
 
 .app {
   height: 100dvh;
-  max-width: 720px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
 }
@@ -112,6 +113,7 @@ button.quiet { background: transparent; }
   align-items: center;
   gap: 0.75rem;
   padding: 0.75rem 1rem;
+  padding-inline: max(1rem, calc((100% - 1200px) / 2));
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
@@ -137,14 +139,18 @@ button.quiet { background: transparent; }
   overflow-y: auto;
   list-style: none;
   margin: 0;
-  padding: 1rem;
+  padding: 1rem var(--gutter);
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
 }
 
+@media (min-width: 768px) {
+  .messages { padding-block: 1.5rem; }
+}
+
 .message {
-  max-width: 80%;
+  max-width: min(80%, 65ch);
   padding: 0.5rem 0.75rem;
   border-radius: 14px;
   background: var(--incoming);
@@ -175,7 +181,7 @@ button.quiet { background: transparent; }
 .composer {
   display: flex;
   gap: 0.5rem;
-  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  padding: 0.75rem var(--gutter) calc(0.75rem + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: var(--surface);
 }

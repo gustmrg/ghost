@@ -175,7 +175,6 @@ function enter(started) {
     messages: [],
   }
   acked = { delivered: 0, read: 0 }
-  if (started.peer) addSystem(`You are talking to ${started.peer.nickname}. Say hi!`)
 
   history.replaceState(null, '', `#${session.conversationId}`)
   save()
@@ -214,7 +213,6 @@ function endWithNotice(title, text) {
 function onPeerJoined(peer) {
   if (!session) return
   Object.assign(session, { peer, peerOnline: true, peerGone: false, met: true })
-  addSystem(`${peer.nickname} joined. Say hi!`)
   save()
   route()
 }
@@ -311,7 +309,11 @@ function renderChat() {
 function renderMessages(scrollToEnd = false) {
   const list = el('messages')
   const nearBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 80
-  list.replaceChildren(...session.messages.map(renderMessage))
+  const items = session.messages.map(renderMessage)
+  if (!session.peerGone && session.messages.every((message) => message.system)) {
+    items.unshift(renderMessage({ system: true, text: `You are talking to ${session.peer?.nickname ?? 'someone'}. Say hi!` }))
+  }
+  list.replaceChildren(...items)
   if (scrollToEnd || nearBottom) list.scrollTop = list.scrollHeight
 }
 
@@ -496,7 +498,9 @@ function warnIfPasteTruncated(event) {
 function resizeInput() {
   const input = el('input')
   input.style.height = 'auto'
-  input.style.height = `${input.scrollHeight}px`
+  // scrollHeight excludes the border, but box-sizing is border-box, so add it back.
+  input.style.height = `${input.scrollHeight + input.offsetHeight - input.clientHeight}px`
+  input.style.overflowY = input.scrollHeight > input.clientHeight ? 'auto' : 'hidden'
 }
 
 function init() {

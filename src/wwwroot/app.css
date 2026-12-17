@@ -208,6 +208,7 @@ button.quiet { background: transparent; }
   flex: 1;
   resize: none;
   max-height: 8rem;
+  overflow-y: hidden;
   padding: 0.6rem 0.75rem;
   border: 1px solid var(--border);
   border-radius: 10px;

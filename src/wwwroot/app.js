@@ -3,7 +3,14 @@
 // Matches ConversationRegistry.GracePeriod: past this, the server has already dropped us.
 const GRACE_MS = 10 * 60 * 1000
 const MAX_STORED_MESSAGES = 1000
+// sessionStorage holds about 5 MB; leave room so a few files don't make saving fail.
+const MAX_STORED_CHARS = 3_000_000
+// Matches ConversationRegistry.MaxMessageLength; longer text is sent as message.txt.
+const MAX_TEXT = 2000
 const COUNTER_FROM = 1800
+const FILE_NAME = 'message.txt'
+const FILE_PREVIEW_LINES = 8
+const FILE_PREVIEW_CHARS = 800
 const NOTE_MS = 5000
 const VIEWS = ['home', 'invite', 'waiting', 'chat', 'notice']
 
@@ -15,7 +22,7 @@ const ERRORS = {
   not_in_conversation: 'You are no longer in this chat.',
   server_full: 'Ghost is at capacity right now. Try again in a few minutes.',
   rate_limited: 'Slow down a little and try again.',
-  invalid_message: 'Messages must have between 1 and 2000 characters.',
+  invalid_message: 'Messages must have between 1 and 2000 characters, and files up to 100,000.',
   peer_absent: 'There is nobody else in this chat.',
   peer_backlog_full: 'They have been away for a while. Wait for them to come back.',
 }
@@ -32,6 +39,8 @@ let retryTimer = null
 let noteTimer = null
 // Highest peer message we have already acknowledged, so receipts are sent only when they move.
 let acked = { delivered: 0, read: 0 }
+// Ids of file messages shown in full; renderMessages rebuilds the list, so this lives outside the DOM.
+const expandedFiles = new Set()
 
 function show(view) {
   for (const name of VIEWS) el(name).hidden = name !== view
@@ -49,10 +58,21 @@ function save() {
   if (!session) return
   session.messages = session.messages.slice(-MAX_STORED_MESSAGES)
   try {
-    sessionStorage.setItem(storageKey(session.conversationId), JSON.stringify(session))
+    sessionStorage.setItem(storageKey(session.conversationId), JSON.stringify(storedSession()))
   } catch {
     // Storage can be unavailable; the chat still works, it just won't survive a reload.
   }
+}
+
+// Large files can outgrow the storage quota; drop the oldest messages from the saved copy only.
+function storedSession() {
+  let total = 0
+  let keepFrom = session.messages.length
+  while (keepFrom > 0 && total + (session.messages[keepFrom - 1].text?.length ?? 0) <= MAX_STORED_CHARS) {
+    keepFrom--
+    total += session.messages[keepFrom].text?.length ?? 0
+  }
+  return keepFrom === 0 ? session : { ...session, messages: session.messages.slice(keepFrom) }
 }
 
 function restore(conversationId) {
@@ -326,10 +346,10 @@ function renderMessage(message) {
     return item
   }
 
-  item.className = ['message', message.senderId === session.me.id && 'mine', message.status]
+  item.className = ['message', message.senderId === session.me.id && 'mine', message.isFile && 'file', message.status]
     .filter(Boolean)
     .join(' ')
-  item.append(message.text)
+  item.append(message.isFile ? renderFile(message) : message.text)
 
   if (message.status === 'failed') {
     const note = document.createElement('span')
@@ -350,6 +370,59 @@ function renderMessage(message) {
   }
 
   return item
+}
+
+function renderFile(message) {
+  const card = document.createElement('div')
+
+  const header = document.createElement('div')
+  header.className = 'file-header'
+  const name = document.createElement('strong')
+  name.textContent = FILE_NAME
+  const size = document.createElement('span')
+  size.textContent = formatSize(new Blob([message.text]).size)
+  header.append(name, size)
+
+  const lines = message.text.split('\n')
+  const preview = lines.slice(0, FILE_PREVIEW_LINES).join('\n').slice(0, FILE_PREVIEW_CHARS)
+  const expanded = expandedFiles.has(message.id)
+  const content = document.createElement('pre')
+  content.textContent = expanded ? message.text : preview
+
+  const actions = document.createElement('div')
+  actions.className = 'file-actions'
+  if (preview.length < message.text.length) {
+    const toggle = document.createElement('button')
+    toggle.type = 'button'
+    toggle.textContent = expanded ? 'Collapse' : `Expand (${lines.length} lines)`
+    toggle.addEventListener('click', () => {
+      if (expanded) expandedFiles.delete(message.id)
+      else expandedFiles.add(message.id)
+      renderMessages()
+    })
+    actions.append(toggle)
+  }
+  const download = document.createElement('button')
+  download.type = 'button'
+  download.textContent = 'Download'
+  download.addEventListener('click', () => downloadText(message.text))
+  actions.append(download)
+
+  card.append(header, content, actions)
+  return card
+}
+
+function downloadText(text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = FILE_NAME
+  link.click()
+  URL.revokeObjectURL(url)
+}
+
+function formatSize(bytes) {
+  return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`
 }
 
 function renderReceipt(seq) {
@@ -416,10 +489,12 @@ async function leaveChat() {
 }
 
 async function sendMessage(text) {
+  const isFile = text.length > MAX_TEXT
   const message = {
     id: `local-${Date.now()}-${Math.random()}`,
     senderId: session.me.id,
     text,
+    isFile,
     sentAt: new Date().toISOString(),
     status: 'sending',
   }
@@ -428,7 +503,7 @@ async function sendMessage(text) {
   renderMessages(true)
 
   try {
-    const result = await connection.invoke('Send', text)
+    const result = await connection.invoke(isFile ? 'SendFile' : 'Send', text)
     if (result.error) Object.assign(message, { status: 'failed', error: errorText(result.error) })
     else Object.assign(message, result.value, { status: undefined })
   } catch {
@@ -462,9 +537,13 @@ function updateCounter() {
   const input = el('input')
   const counter = el('counter')
   const length = input.value.length
+  const asFile = length > MAX_TEXT
   counter.hidden = length < COUNTER_FROM
-  counter.textContent = `${length} / ${input.maxLength}`
+  counter.textContent = asFile
+    ? `Will be sent as ${FILE_NAME} · ${length.toLocaleString()} / ${input.maxLength.toLocaleString()}`
+    : `${length} / ${MAX_TEXT}`
   counter.classList.toggle('full', length >= input.maxLength)
+  el('send').textContent = asFile ? 'Send file' : 'Send'
   updateComposerMeta()
 }
 
@@ -492,7 +571,7 @@ function warnIfPasteTruncated(event) {
   const pasted = (event.clipboardData?.getData('text') ?? '').replace(/\r\n?/g, '\n')
   const selected = input.selectionEnd - input.selectionStart
   const room = input.maxLength - input.value.length + selected
-  if (pasted.length > room) showComposerNote(`Pasted text was cut to fit the ${input.maxLength}-character limit.`)
+  if (pasted.length > room) showComposerNote(`Pasted text was cut to fit the ${input.maxLength.toLocaleString()}-character limit.`)
 }
 
 function resizeInput() {

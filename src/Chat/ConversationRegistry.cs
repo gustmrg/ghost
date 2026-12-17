@@ -18,7 +18,10 @@ public sealed class ConversationRegistry(TimeProvider time)
 {
     public const int MaxConversations = 500;
     public const int MaxMessageLength = 2000;
+    public const int MaxFileLength = 100_000;
     public const int MaxPendingMessages = 200;
+    // Caps the memory one away participant can hold; a few full files fit, a flood does not.
+    public const int MaxPendingChars = 400_000;
     public static readonly TimeSpan GracePeriod = TimeSpan.FromMinutes(10);
 
     // One lock for everything keeps both maps consistent; every operation under it is tiny.
@@ -91,15 +94,16 @@ public sealed class ConversationRegistry(TimeProvider time)
 
             var pending = participant.Pending.ToArray();
             participant.Pending.Clear();
+            participant.PendingChars = 0;
 
             var peer = PeerOf(participant);
             return Result<Entered>.Ok(new Entered(ToSession(participant, secret!, pending), peer?.ConnectionId, replaced));
         }
     }
 
-    public Result<Delivery> Send(string connectionId, string text)
+    public Result<Delivery> Send(string connectionId, string text, bool isFile)
     {
-        if (string.IsNullOrWhiteSpace(text) || text.Length > MaxMessageLength)
+        if (string.IsNullOrWhiteSpace(text) || text.Length > (isFile ? MaxFileLength : MaxMessageLength))
             return Result<Delivery>.Fail(ChatErrors.InvalidMessage);
 
         lock (_gate)
@@ -111,13 +115,17 @@ public sealed class ConversationRegistry(TimeProvider time)
             if (peer is null)
                 return Result<Delivery>.Fail(ChatErrors.PeerAbsent);
 
-            if (peer.ConnectionId is null && peer.Pending.Count >= MaxPendingMessages)
+            if (peer.ConnectionId is null
+                && (peer.Pending.Count >= MaxPendingMessages || peer.PendingChars + text.Length > MaxPendingChars))
                 return Result<Delivery>.Fail(ChatErrors.PeerBacklogFull);
 
-            var message = new ChatMessage(Guid.NewGuid().ToString("N"), sender.Id, text, time.GetUtcNow(), ++sender.LastSentSeq);
+            var message = new ChatMessage(Guid.NewGuid().ToString("N"), sender.Id, text, time.GetUtcNow(), ++sender.LastSentSeq, isFile);
 
             if (peer.ConnectionId is null)
+            {
                 peer.Pending.Enqueue(message);
+                peer.PendingChars += text.Length;
+            }
 
             return Result<Delivery>.Ok(new Delivery(message, peer.ConnectionId));
         }
@@ -272,6 +280,7 @@ public sealed class ConversationRegistry(TimeProvider time)
         public string? ConnectionId { get; set; }
         public DateTimeOffset? DisconnectedAt { get; set; }
         public Queue<ChatMessage> Pending { get; } = new();
+        public int PendingChars { get; set; }
         public int LastSentSeq { get; set; }
         public int DeliveredUpTo { get; set; }
         public int ReadUpTo { get; set; }

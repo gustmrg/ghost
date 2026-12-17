@@ -162,6 +162,31 @@ button.quiet { background: transparent; }
 }
 
 .message.mine { align-self: flex-end; background: var(--accent); color: var(--accent-text); }
+.message.file { width: min(80%, 65ch); white-space: normal; }
+
+.file-header { display: flex; align-items: baseline; gap: 0.5rem; }
+.file-header span { font-size: 0.75rem; opacity: 0.75; }
+
+.message.file pre {
+  margin: 0.4rem 0;
+  padding: 0.5rem 0.6rem;
+  max-height: 24rem;
+  overflow: auto;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 0.15);
+  font: 0.8rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.file-actions { display: flex; gap: 0.4rem; }
+.file-actions button {
+  padding: 0.2rem 0.6rem;
+  font-size: 0.75rem;
+  background: transparent;
+  border-color: currentColor;
+  color: inherit;
+}
 .message.sending { opacity: 0.6; }
 .message.failed { outline: 2px solid var(--error); }
 

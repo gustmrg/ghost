@@ -36,12 +36,16 @@ public sealed class ChatHub(ConversationRegistry registry, ChatRateLimits rateLi
         return result.Map(e => e.Session);
     }
 
-    public async Task<Result<ChatMessage>> Send(string text)
+    public Task<Result<ChatMessage>> Send(string text) => Deliver(text, isFile: false);
+
+    public Task<Result<ChatMessage>> SendFile(string text) => Deliver(text, isFile: true);
+
+    private async Task<Result<ChatMessage>> Deliver(string text, bool isFile)
     {
         if (!rateLimits.TrySendMessage(Context.ConnectionId))
             return Result<ChatMessage>.Fail(ChatErrors.RateLimited);
 
-        var result = registry.Send(Context.ConnectionId, text);
+        var result = registry.Send(Context.ConnectionId, text, isFile);
 
         if (result.Value?.PeerConnectionId is { } peer)
             await Clients.Client(peer).SendAsync("Message", result.Value.Message);

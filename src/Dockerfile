@@ -2,7 +2,7 @@
 
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute-aot AS build
 WORKDIR /src
-COPY Ghost.csproj .
+COPY Ghost.csproj packages.lock.json ./
 RUN dotnet restore -r linux-x64
 COPY . .
 RUN dotnet publish -c Release -r linux-x64 --no-restore -o /app

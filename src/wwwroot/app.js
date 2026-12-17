@@ -30,6 +30,8 @@ let connected = false
 let closingOnPurpose = false
 let retryTimer = null
 let noteTimer = null
+// Highest peer message we have already acknowledged, so receipts are sent only when they move.
+let acked = { delivered: 0, read: 0 }
 
 function show(view) {
   for (const name of VIEWS) el(name).hidden = name !== view
@@ -89,6 +91,7 @@ function getConnection() {
   connection.on('PeerLeft', onPeerLeft)
   connection.on('Message', onMessage)
   connection.on('Replaced', onReplaced)
+  connection.on('Receipt', onReceipt)
 
   connection.onreconnecting(() => setConnected(false, 'Reconnecting…'))
   connection.onreconnected(() => void resume())
@@ -149,10 +152,14 @@ async function resume() {
   }
   session.peerOnline = latest.peerOnline
   session.messages.push(...latest.pending)
+  mergeReceipt(latest.peerReceipt)
 
   save()
   route()
   setConnected(true)
+  // The server keeps watermarks monotonic, so resending after a reconnect is harmless.
+  acked = { delivered: 0, read: 0 }
+  acknowledge()
 }
 
 function enter(started) {
@@ -164,8 +171,10 @@ function enter(started) {
     peerOnline: started.peerOnline,
     met: Boolean(started.peer),
     peerGone: false,
+    peerReceipt: started.peerReceipt,
     messages: [],
   }
+  acked = { delivered: 0, read: 0 }
   if (started.peer) addSystem(`You are talking to ${started.peer.nickname}. Say hi!`)
 
   history.replaceState(null, '', `#${session.conversationId}`)
@@ -230,6 +239,43 @@ function onMessage(message) {
   session.messages.push(message)
   save()
   renderMessages()
+  acknowledge()
+}
+
+function onReceipt(receipt) {
+  if (!session) return
+  mergeReceipt(receipt)
+  save()
+  renderMessages()
+}
+
+// Never let a receipt go backwards, e.g. after the peer left and the server forgot their watermarks.
+function mergeReceipt(receipt) {
+  const current = session.peerReceipt ?? { deliveredUpTo: 0, readUpTo: 0 }
+  session.peerReceipt = {
+    deliveredUpTo: Math.max(current.deliveredUpTo, receipt.deliveredUpTo),
+    readUpTo: Math.max(current.readUpTo, receipt.readUpTo),
+  }
+}
+
+function latestPeerSeq() {
+  let latest = 0
+  for (const message of session.messages) {
+    if (message.seq && message.senderId !== session.me.id) latest = Math.max(latest, message.seq)
+  }
+  return latest
+}
+
+function acknowledge() {
+  if (!session?.met || session.peerGone || !connected) return
+
+  const latest = latestPeerSeq()
+  const read = !document.hidden && document.hasFocus()
+  if (latest <= (read ? acked.read : acked.delivered)) return
+
+  acked.delivered = latest
+  if (read) acked.read = latest
+  connection.send('Ack', latest, read).catch(() => {})
 }
 
 function onReplaced() {
@@ -289,15 +335,35 @@ function renderMessage(message) {
     note.textContent = message.error
     item.append(note)
   } else {
+    const meta = document.createElement('span')
+    meta.className = 'meta'
     const time = document.createElement('time')
     time.dateTime = message.sentAt
     time.textContent = message.status === 'sending'
       ? 'Sending…'
       : new Date(message.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    item.append(time)
+    meta.append(time)
+    if (message.senderId === session.me.id && message.seq) meta.append(renderReceipt(message.seq))
+    item.append(meta)
   }
 
   return item
+}
+
+function renderReceipt(seq) {
+  const { deliveredUpTo, readUpTo } = session.peerReceipt ?? { deliveredUpTo: 0, readUpTo: 0 }
+  const [state, marks, label] = seq <= readUpTo
+    ? ['read', '✓✓', 'Read']
+    : seq <= deliveredUpTo
+      ? ['delivered', '✓✓', 'Delivered']
+      : ['sent', '✓', 'Sent']
+
+  const receipt = document.createElement('span')
+  receipt.className = `receipt ${state}`
+  receipt.textContent = marks
+  receipt.title = label
+  receipt.setAttribute('aria-label', label)
+  return receipt
 }
 
 async function createChat() {
@@ -468,7 +534,9 @@ function init() {
   // Mobile browsers drop sockets of background tabs; reconnect as soon as the tab is back.
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && session) void connectAndResume()
+    acknowledge()
   })
+  window.addEventListener('focus', acknowledge)
 
   // Pasting a different invite link into this tab.
   window.addEventListener('hashchange', () => location.reload())

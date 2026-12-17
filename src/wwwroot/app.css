@@ -9,6 +9,7 @@
   --incoming: #ecebf5;
   --error: #c62f45;
   --online: #2fa86b;
+  --read: #b8f5dc;
   /* Bars span the window; messages and the input stay in a readable column. */
   --column: 800px;
   --gutter: max(1rem, calc((100% - var(--column)) / 2));
@@ -26,6 +27,7 @@
     --incoming: #262433;
     --error: #ff6b80;
     --online: #48c98a;
+    --read: #c6ffe6;
   }
 }
 
@@ -163,13 +165,16 @@ button.quiet { background: transparent; }
 .message.sending { opacity: 0.6; }
 .message.failed { outline: 2px solid var(--error); }
 
-.message time, .message .note {
+.message .meta, .message .note {
   display: block;
   margin-top: 0.15rem;
   font-size: 0.7rem;
   opacity: 0.75;
   text-align: right;
 }
+
+.receipt { margin-left: 0.3rem; letter-spacing: -0.2em; }
+.receipt.read { color: var(--read); font-weight: 700; }
 
 .system {
   align-self: center;

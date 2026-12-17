@@ -8,6 +8,8 @@ public sealed record Entered(Session Session, string? PeerConnectionId, string? 
 
 public sealed record Delivery(ChatMessage Message, string? PeerConnectionId);
 
+public sealed record Acknowledged(Receipt Receipt, string? PeerConnectionId);
+
 /// <summary>
 /// All chat state lives here, in memory only. A conversation is removed once none of its
 /// participants is connected or inside the reconnect grace period.
@@ -109,17 +111,44 @@ public sealed class ConversationRegistry(TimeProvider time)
             if (peer is null)
                 return Result<Delivery>.Fail(ChatErrors.PeerAbsent);
 
-            var message = new ChatMessage(Guid.NewGuid().ToString("N"), sender.Id, text, time.GetUtcNow());
+            if (peer.ConnectionId is null && peer.Pending.Count >= MaxPendingMessages)
+                return Result<Delivery>.Fail(ChatErrors.PeerBacklogFull);
+
+            var message = new ChatMessage(Guid.NewGuid().ToString("N"), sender.Id, text, time.GetUtcNow(), ++sender.LastSentSeq);
 
             if (peer.ConnectionId is null)
-            {
-                if (peer.Pending.Count >= MaxPendingMessages)
-                    return Result<Delivery>.Fail(ChatErrors.PeerBacklogFull);
-
                 peer.Pending.Enqueue(message);
-            }
 
             return Result<Delivery>.Ok(new Delivery(message, peer.ConnectionId));
+        }
+    }
+
+    /// <summary>
+    /// Records that the caller has received (and maybe read) the peer's messages up to <paramref name="upTo"/>.
+    /// Watermarks only move forward; the peer is returned for notification only when one of them moved.
+    /// </summary>
+    public Result<Acknowledged> Ack(string connectionId, int upTo, bool read)
+    {
+        lock (_gate)
+        {
+            if (!_byConnection.TryGetValue(connectionId, out var reader))
+                return Result<Acknowledged>.Fail(ChatErrors.NotInConversation);
+
+            var sender = PeerOf(reader);
+            if (sender is null)
+                return Result<Acknowledged>.Fail(ChatErrors.PeerAbsent);
+
+            if (upTo < 1 || upTo > sender.LastSentSeq)
+                return Result<Acknowledged>.Fail(ChatErrors.InvalidReceipt);
+
+            var before = (reader.DeliveredUpTo, reader.ReadUpTo);
+            reader.DeliveredUpTo = Math.Max(reader.DeliveredUpTo, upTo);
+            if (read)
+                reader.ReadUpTo = Math.Max(reader.ReadUpTo, upTo);
+
+            var receipt = new Receipt(reader.DeliveredUpTo, reader.ReadUpTo);
+            var changed = (reader.DeliveredUpTo, reader.ReadUpTo) != before;
+            return Result<Acknowledged>.Ok(new Acknowledged(receipt, changed ? sender.ConnectionId : null));
         }
     }
 
@@ -219,6 +248,7 @@ public sealed class ConversationRegistry(TimeProvider time)
             new ParticipantInfo(participant.Id, participant.Nickname),
             peer is null ? null : new ParticipantInfo(peer.Id, peer.Nickname),
             peer?.ConnectionId is not null,
+            new Receipt(peer?.DeliveredUpTo ?? 0, peer?.ReadUpTo ?? 0),
             pending);
     }
 
@@ -242,5 +272,8 @@ public sealed class ConversationRegistry(TimeProvider time)
         public string? ConnectionId { get; set; }
         public DateTimeOffset? DisconnectedAt { get; set; }
         public Queue<ChatMessage> Pending { get; } = new();
+        public int LastSentSeq { get; set; }
+        public int DeliveredUpTo { get; set; }
+        public int ReadUpTo { get; set; }
     }
 }

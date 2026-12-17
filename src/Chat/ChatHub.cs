@@ -49,6 +49,14 @@ public sealed class ChatHub(ConversationRegistry registry, ChatRateLimits rateLi
         return result.Map(d => d.Message);
     }
 
+    public async Task Ack(int upTo, bool read)
+    {
+        var result = registry.Ack(Context.ConnectionId, upTo, read);
+
+        if (result.Value?.PeerConnectionId is { } peer)
+            await Clients.Client(peer).SendAsync("Receipt", result.Value.Receipt);
+    }
+
     public async Task Leave()
     {
         if (registry.Leave(Context.ConnectionId) is { } peer)

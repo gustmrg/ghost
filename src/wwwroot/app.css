@@ -9,6 +9,10 @@
   --incoming: #ecebf5;
   --error: #c62f45;
   --online: #2fa86b;
+  --read: #b8f5dc;
+  /* Bars span the window; messages and the input stay in a readable column. */
+  --column: 800px;
+  --gutter: max(1rem, calc((100% - var(--column)) / 2));
   color-scheme: light dark;
 }
 
@@ -23,6 +27,7 @@
     --incoming: #262433;
     --error: #ff6b80;
     --online: #48c98a;
+    --read: #c6ffe6;
   }
 }
 
@@ -60,8 +65,6 @@ button.quiet { background: transparent; }
 
 .app {
   height: 100dvh;
-  max-width: 720px;
-  margin: 0 auto;
   display: flex;
   flex-direction: column;
 }
@@ -112,6 +115,7 @@ button.quiet { background: transparent; }
   align-items: center;
   gap: 0.75rem;
   padding: 0.75rem 1rem;
+  padding-inline: max(1rem, calc((100% - 1200px) / 2));
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
@@ -137,14 +141,18 @@ button.quiet { background: transparent; }
   overflow-y: auto;
   list-style: none;
   margin: 0;
-  padding: 1rem;
+  padding: 1rem var(--gutter);
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
 }
 
+@media (min-width: 768px) {
+  .messages { padding-block: 1.5rem; }
+}
+
 .message {
-  max-width: 80%;
+  max-width: min(80%, 65ch);
   padding: 0.5rem 0.75rem;
   border-radius: 14px;
   background: var(--incoming);
@@ -157,13 +165,16 @@ button.quiet { background: transparent; }
 .message.sending { opacity: 0.6; }
 .message.failed { outline: 2px solid var(--error); }
 
-.message time, .message .note {
+.message .meta, .message .note {
   display: block;
   margin-top: 0.15rem;
   font-size: 0.7rem;
   opacity: 0.75;
   text-align: right;
 }
+
+.receipt { margin-left: 0.3rem; letter-spacing: -0.2em; }
+.receipt.read { color: var(--read); font-weight: 700; }
 
 .system {
   align-self: center;
@@ -174,11 +185,24 @@ button.quiet { background: transparent; }
 
 .composer {
   display: flex;
-  gap: 0.5rem;
-  padding: 0.75rem 1rem calc(0.75rem + env(safe-area-inset-bottom));
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem var(--gutter) calc(0.75rem + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
+
+.composer-row { display: flex; align-items: flex-end; gap: 0.5rem; }
+
+.composer-meta {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.counter { margin-left: auto; font-variant-numeric: tabular-nums; }
+.counter.full { color: var(--error); font-weight: 600; }
 
 .composer textarea {
   flex: 1;

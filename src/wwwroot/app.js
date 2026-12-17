@@ -3,6 +3,8 @@
 // Matches ConversationRegistry.GracePeriod: past this, the server has already dropped us.
 const GRACE_MS = 10 * 60 * 1000
 const MAX_STORED_MESSAGES = 1000
+const COUNTER_FROM = 1800
+const NOTE_MS = 5000
 const VIEWS = ['home', 'invite', 'waiting', 'chat', 'notice']
 
 const ERRORS = {
@@ -27,6 +29,9 @@ let connection = null
 let connected = false
 let closingOnPurpose = false
 let retryTimer = null
+let noteTimer = null
+// Highest peer message we have already acknowledged, so receipts are sent only when they move.
+let acked = { delivered: 0, read: 0 }
 
 function show(view) {
   for (const name of VIEWS) el(name).hidden = name !== view
@@ -86,6 +91,7 @@ function getConnection() {
   connection.on('PeerLeft', onPeerLeft)
   connection.on('Message', onMessage)
   connection.on('Replaced', onReplaced)
+  connection.on('Receipt', onReceipt)
 
   connection.onreconnecting(() => setConnected(false, 'Reconnecting…'))
   connection.onreconnected(() => void resume())
@@ -146,10 +152,14 @@ async function resume() {
   }
   session.peerOnline = latest.peerOnline
   session.messages.push(...latest.pending)
+  mergeReceipt(latest.peerReceipt)
 
   save()
   route()
   setConnected(true)
+  // The server keeps watermarks monotonic, so resending after a reconnect is harmless.
+  acked = { delivered: 0, read: 0 }
+  acknowledge()
 }
 
 function enter(started) {
@@ -161,8 +171,10 @@ function enter(started) {
     peerOnline: started.peerOnline,
     met: Boolean(started.peer),
     peerGone: false,
+    peerReceipt: started.peerReceipt,
     messages: [],
   }
+  acked = { delivered: 0, read: 0 }
   if (started.peer) addSystem(`You are talking to ${started.peer.nickname}. Say hi!`)
 
   history.replaceState(null, '', `#${session.conversationId}`)
@@ -227,6 +239,43 @@ function onMessage(message) {
   session.messages.push(message)
   save()
   renderMessages()
+  acknowledge()
+}
+
+function onReceipt(receipt) {
+  if (!session) return
+  mergeReceipt(receipt)
+  save()
+  renderMessages()
+}
+
+// Never let a receipt go backwards, e.g. after the peer left and the server forgot their watermarks.
+function mergeReceipt(receipt) {
+  const current = session.peerReceipt ?? { deliveredUpTo: 0, readUpTo: 0 }
+  session.peerReceipt = {
+    deliveredUpTo: Math.max(current.deliveredUpTo, receipt.deliveredUpTo),
+    readUpTo: Math.max(current.readUpTo, receipt.readUpTo),
+  }
+}
+
+function latestPeerSeq() {
+  let latest = 0
+  for (const message of session.messages) {
+    if (message.seq && message.senderId !== session.me.id) latest = Math.max(latest, message.seq)
+  }
+  return latest
+}
+
+function acknowledge() {
+  if (!session?.met || session.peerGone || !connected) return
+
+  const latest = latestPeerSeq()
+  const read = !document.hidden && document.hasFocus()
+  if (latest <= (read ? acked.read : acked.delivered)) return
+
+  acked.delivered = latest
+  if (read) acked.read = latest
+  connection.send('Ack', latest, read).catch(() => {})
 }
 
 function onReplaced() {
@@ -286,15 +335,35 @@ function renderMessage(message) {
     note.textContent = message.error
     item.append(note)
   } else {
+    const meta = document.createElement('span')
+    meta.className = 'meta'
     const time = document.createElement('time')
     time.dateTime = message.sentAt
     time.textContent = message.status === 'sending'
       ? 'Sending…'
       : new Date(message.sentAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    item.append(time)
+    meta.append(time)
+    if (message.senderId === session.me.id && message.seq) meta.append(renderReceipt(message.seq))
+    item.append(meta)
   }
 
   return item
+}
+
+function renderReceipt(seq) {
+  const { deliveredUpTo, readUpTo } = session.peerReceipt ?? { deliveredUpTo: 0, readUpTo: 0 }
+  const [state, marks, label] = seq <= readUpTo
+    ? ['read', '✓✓', 'Read']
+    : seq <= deliveredUpTo
+      ? ['delivered', '✓✓', 'Delivered']
+      : ['sent', '✓', 'Sent']
+
+  const receipt = document.createElement('span')
+  receipt.className = `receipt ${state}`
+  receipt.textContent = marks
+  receipt.title = label
+  receipt.setAttribute('aria-label', label)
+  return receipt
 }
 
 async function createChat() {
@@ -387,6 +456,43 @@ async function copyLink() {
   }
 }
 
+function updateCounter() {
+  const input = el('input')
+  const counter = el('counter')
+  const length = input.value.length
+  counter.hidden = length < COUNTER_FROM
+  counter.textContent = `${length} / ${input.maxLength}`
+  counter.classList.toggle('full', length >= input.maxLength)
+  updateComposerMeta()
+}
+
+function showComposerNote(text) {
+  clearTimeout(noteTimer)
+  el('composer-note').textContent = text
+  el('composer-note').hidden = false
+  updateComposerMeta()
+  noteTimer = setTimeout(hideComposerNote, NOTE_MS)
+}
+
+function hideComposerNote() {
+  clearTimeout(noteTimer)
+  el('composer-note').hidden = true
+  updateComposerMeta()
+}
+
+function updateComposerMeta() {
+  el('composer-meta').hidden = el('counter').hidden && el('composer-note').hidden
+}
+
+// maxlength cuts pasted text silently; tell the user so they don't send half a message by accident.
+function warnIfPasteTruncated(event) {
+  const input = el('input')
+  const pasted = (event.clipboardData?.getData('text') ?? '').replace(/\r\n?/g, '\n')
+  const selected = input.selectionEnd - input.selectionStart
+  const room = input.maxLength - input.value.length + selected
+  if (pasted.length > room) showComposerNote(`Pasted text was cut to fit the ${input.maxLength}-character limit.`)
+}
+
 function resizeInput() {
   const input = el('input')
   input.style.height = 'auto'
@@ -408,10 +514,16 @@ function init() {
     if (!text.trim() || !session) return
     input.value = ''
     resizeInput()
+    updateCounter()
+    hideComposerNote()
     void sendMessage(text)
   })
 
-  el('input').addEventListener('input', resizeInput)
+  el('input').addEventListener('input', () => {
+    resizeInput()
+    updateCounter()
+  })
+  el('input').addEventListener('paste', warnIfPasteTruncated)
   el('input').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault()
@@ -422,7 +534,9 @@ function init() {
   // Mobile browsers drop sockets of background tabs; reconnect as soon as the tab is back.
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && session) void connectAndResume()
+    acknowledge()
   })
+  window.addEventListener('focus', acknowledge)
 
   // Pasting a different invite link into this tab.
   window.addEventListener('hashchange', () => location.reload())

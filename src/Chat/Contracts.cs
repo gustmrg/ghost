@@ -5,7 +5,10 @@ namespace Ghost.Chat;
 
 public sealed record ParticipantInfo(string Id, string Nickname);
 
-public sealed record ChatMessage(string Id, string SenderId, string Text, DateTimeOffset SentAt);
+public sealed record ChatMessage(string Id, string SenderId, string Text, DateTimeOffset SentAt, int Seq);
+
+/// <summary>How far a participant has received and read the other side's messages, by <see cref="ChatMessage.Seq"/>.</summary>
+public sealed record Receipt(int DeliveredUpTo, int ReadUpTo);
 
 public sealed record Session(
     string ConversationId,
@@ -13,6 +16,7 @@ public sealed record Session(
     ParticipantInfo Me,
     ParticipantInfo? Peer,
     bool PeerOnline,
+    Receipt PeerReceipt,
     ChatMessage[] Pending);
 
 public static class ChatErrors
@@ -27,6 +31,7 @@ public static class ChatErrors
     public const string InvalidMessage = "invalid_message";
     public const string PeerAbsent = "peer_absent";
     public const string PeerBacklogFull = "peer_backlog_full";
+    public const string InvalidReceipt = "invalid_receipt";
 }
 
 [JsonSourceGenerationOptions(JsonSerializerDefaults.Web)]
@@ -34,5 +39,8 @@ public static class ChatErrors
 [JsonSerializable(typeof(Result<ChatMessage>))]
 [JsonSerializable(typeof(ParticipantInfo))]
 [JsonSerializable(typeof(ChatMessage))]
+[JsonSerializable(typeof(Receipt))]
 [JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(bool))]
 public sealed partial class GhostJsonContext : JsonSerializerContext;

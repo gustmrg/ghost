@@ -52,8 +52,14 @@
       <p id="banner" class="banner" role="status" hidden></p>
       <ol id="messages" class="messages" aria-live="polite"></ol>
       <form id="composer" class="composer">
-        <textarea id="input" rows="1" maxlength="2000" placeholder="Message" autocomplete="off" aria-label="Message"></textarea>
-        <button id="send" class="primary" type="submit">Send</button>
+        <div class="composer-row">
+          <textarea id="input" rows="1" maxlength="2000" placeholder="Message" autocomplete="off" aria-label="Message"></textarea>
+          <button id="send" class="primary" type="submit">Send</button>
+        </div>
+        <div id="composer-meta" class="composer-meta" hidden>
+          <span id="composer-note" role="status" hidden></span>
+          <span id="counter" class="counter" hidden></span>
+        </div>
       </form>
     </section>
 

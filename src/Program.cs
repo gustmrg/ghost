@@ -14,7 +14,8 @@ builder.WebHost.ConfigureKestrel(kestrel =>
 });
 
 builder.Services
-    .AddSignalR(options => options.MaximumReceiveMessageSize = 16 * 1024)
+    // Fits a MaxFileLength file even when every character takes 3 bytes in UTF-8.
+    .AddSignalR(options => options.MaximumReceiveMessageSize = 384 * 1024)
     .AddJsonProtocol(options => options.PayloadSerializerOptions.TypeInfoResolverChain.Insert(0, GhostJsonContext.Default));
 
 builder.Services.AddSingleton(TimeProvider.System);

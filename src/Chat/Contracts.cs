@@ -5,7 +5,8 @@ namespace Ghost.Chat;
 
 public sealed record ParticipantInfo(string Id, string Nickname);
 
-public sealed record ChatMessage(string Id, string SenderId, string Text, DateTimeOffset SentAt, int Seq);
+/// <summary>When <see cref="IsFile"/> is set, <see cref="Text"/> is the content of a message.txt attachment.</summary>
+public sealed record ChatMessage(string Id, string SenderId, string Text, DateTimeOffset SentAt, int Seq, bool IsFile);
 
 /// <summary>How far a participant has received and read the other side's messages, by <see cref="ChatMessage.Seq"/>.</summary>
 public sealed record Receipt(int DeliveredUpTo, int ReadUpTo);

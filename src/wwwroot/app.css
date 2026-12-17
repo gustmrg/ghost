@@ -180,11 +180,24 @@ button.quiet { background: transparent; }
 
 .composer {
   display: flex;
-  gap: 0.5rem;
+  flex-direction: column;
+  gap: 0.35rem;
   padding: 0.75rem var(--gutter) calc(0.75rem + env(safe-area-inset-bottom));
   border-top: 1px solid var(--border);
   background: var(--surface);
 }
+
+.composer-row { display: flex; align-items: flex-end; gap: 0.5rem; }
+
+.composer-meta {
+  display: flex;
+  gap: 1rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.counter { margin-left: auto; font-variant-numeric: tabular-nums; }
+.counter.full { color: var(--error); font-weight: 600; }
 
 .composer textarea {
   flex: 1;

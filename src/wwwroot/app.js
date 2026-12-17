@@ -3,6 +3,8 @@
 // Matches ConversationRegistry.GracePeriod: past this, the server has already dropped us.
 const GRACE_MS = 10 * 60 * 1000
 const MAX_STORED_MESSAGES = 1000
+const COUNTER_FROM = 1800
+const NOTE_MS = 5000
 const VIEWS = ['home', 'invite', 'waiting', 'chat', 'notice']
 
 const ERRORS = {
@@ -27,6 +29,7 @@ let connection = null
 let connected = false
 let closingOnPurpose = false
 let retryTimer = null
+let noteTimer = null
 
 function show(view) {
   for (const name of VIEWS) el(name).hidden = name !== view
@@ -387,6 +390,43 @@ async function copyLink() {
   }
 }
 
+function updateCounter() {
+  const input = el('input')
+  const counter = el('counter')
+  const length = input.value.length
+  counter.hidden = length < COUNTER_FROM
+  counter.textContent = `${length} / ${input.maxLength}`
+  counter.classList.toggle('full', length >= input.maxLength)
+  updateComposerMeta()
+}
+
+function showComposerNote(text) {
+  clearTimeout(noteTimer)
+  el('composer-note').textContent = text
+  el('composer-note').hidden = false
+  updateComposerMeta()
+  noteTimer = setTimeout(hideComposerNote, NOTE_MS)
+}
+
+function hideComposerNote() {
+  clearTimeout(noteTimer)
+  el('composer-note').hidden = true
+  updateComposerMeta()
+}
+
+function updateComposerMeta() {
+  el('composer-meta').hidden = el('counter').hidden && el('composer-note').hidden
+}
+
+// maxlength cuts pasted text silently; tell the user so they don't send half a message by accident.
+function warnIfPasteTruncated(event) {
+  const input = el('input')
+  const pasted = (event.clipboardData?.getData('text') ?? '').replace(/\r\n?/g, '\n')
+  const selected = input.selectionEnd - input.selectionStart
+  const room = input.maxLength - input.value.length + selected
+  if (pasted.length > room) showComposerNote(`Pasted text was cut to fit the ${input.maxLength}-character limit.`)
+}
+
 function resizeInput() {
   const input = el('input')
   input.style.height = 'auto'
@@ -408,10 +448,16 @@ function init() {
     if (!text.trim() || !session) return
     input.value = ''
     resizeInput()
+    updateCounter()
+    hideComposerNote()
     void sendMessage(text)
   })
 
-  el('input').addEventListener('input', resizeInput)
+  el('input').addEventListener('input', () => {
+    resizeInput()
+    updateCounter()
+  })
+  el('input').addEventListener('paste', warnIfPasteTruncated)
   el('input').addEventListener('keydown', (event) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
       event.preventDefault()

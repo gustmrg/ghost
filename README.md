@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src/Ghost/wwwroot/favicon.svg" alt="Ghost" width="96" />
+  <img src="src/wwwroot/favicon.svg" alt="Ghost" width="96" />
 </p>
 
 <h1 align="center">Ghost</h1>
@@ -39,7 +39,7 @@ The invite token sits in the URL fragment, so it never reaches the server in an 
 ## Repository layout
 
 ```text
-src/Ghost/            # the whole app: server + wwwroot
+src/                  # the whole app: server + wwwroot
   Chat/               # hub, in-memory registry, sweeper, rate limits
   wwwroot/            # index.html, app.js, app.css, lib/signalr.min.js
 deploy/               # files that live on the VPS (compose, deploy script, nginx site)
@@ -51,7 +51,7 @@ deploy/               # files that live on the VPS (compose, deploy script, ngin
 Requires the [.NET 11 SDK](https://dotnet.microsoft.com/download).
 
 ```bash
-cd src/Ghost
+cd src
 dotnet run
 ```
 
@@ -60,13 +60,13 @@ Open `http://localhost:5080`, start a chat, and open the invite link in another 
 To try the production image:
 
 ```bash
-docker build -t ghost:local src/Ghost
+docker build -t ghost:local src
 GHOST_IMAGE=ghost GHOST_TAG=local docker compose -f deploy/compose.yml up -d --wait
 ```
 
 ## Deploy
 
-Every push to `main` that touches `src/Ghost/**` builds `ghcr.io/gustmrg/ghost:<sha>` and deploys it:
+Every push to `main` that touches `src/**` builds `ghcr.io/gustmrg/ghost:<sha>` and deploys it:
 
 - The deploy job runs in the `production` environment, joins the tailnet as `tag:ci`, and opens SSH as `deploy` on port 2222 of the VPS. Port 22 is closed to the internet.
 - That key is restricted in `authorized_keys` to a forced command (`deploy/deploy.sh`, installed as `/usr/local/bin/ghost-deploy`) that accepts only a commit SHA.

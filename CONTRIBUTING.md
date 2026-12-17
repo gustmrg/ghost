@@ -11,8 +11,8 @@ type(scope): short description
 Where:
 - `type` is one of: `feat`, `fix`, `docs`, `refactor`, `test`, `chore`, `build`, `ci`, `perf`, `style`, `revert`
 - `scope` is the area affected:
-  - `server`: C# code in `src/Ghost`
-  - `web`: `src/Ghost/wwwroot`
+  - `server`: C# code in `src`
+  - `web`: `src/wwwroot`
   - `deploy`: Dockerfile, `deploy/`, workflows
   - combine with a comma when needed, e.g. `server,web`
 
@@ -34,7 +34,7 @@ ci(deploy): pin build-push-action to v7.4.0
 ## Local Checks
 
 ```bash
-cd src/Ghost
+cd src
 dotnet build -c Release   # also runs the trimming/AOT analyzers
 docker build -t ghost:local .
 ```

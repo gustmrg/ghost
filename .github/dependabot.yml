@@ -6,6 +6,6 @@ updates:
     schedule:
       interval: monthly
   - package-ecosystem: docker
-    directory: /src/Ghost
+    directory: /src
     schedule:
       interval: monthly
